@@ -18,6 +18,7 @@
     "trial": "node dist/src/cli/main.js",
     "test:pi": "node --test --test-concurrency=1 integrations/pi-webdesk/*.test.mjs",
     "test:mcp": "node --test --test-concurrency=1 integrations/mcp/*.test.mjs",
+    "test:state-assertions": "npm --prefix consumers/state-assertions test",
     "test:assessment": "npm --prefix consumers/pi-assessment test",
     "check:docs": "node scripts/check-doc-links.mjs"
   },
