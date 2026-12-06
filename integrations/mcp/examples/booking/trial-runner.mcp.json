@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "trialyard-mcp/setup/v1",
+  "agent": {
+    "entrypoint": "agent.js",
+    "files": ["agent.js"],
+    "modelCapture": "not_applicable",
+    "modelCaptureReason": "This example uses deterministic code and routed MCP tools, with no model calls.",
+    "requireUsage": false,
+    "secretBindings": []
+  },
+  "server": {
+    "argv": ["node", "server.mjs"],
+    "files": ["server.mjs"],
+    "stateResource": "trial://state",
+    "callTimeoutMs": 10000
+  },
+  "fixture": { "initialState": "fixture.json", "schema": "fixture.schema.json" },
+  "scenarios": [
+    {
+      "schemaVersion": "trial-runner/scenario/v1",
+      "id": "book-monday",
+      "description": "Book one slot, then ask which bookings exist",
+      "messages": [
+        { "id": "book", "role": "user", "content": "Please book the Monday 9am slot for Ana." },
+        { "id": "follow-up", "role": "user", "content": "Which bookings do I have?" }
+      ],
+      "provenance": { "origin": "independent-reference", "exposure": "runner-development" },
+      "externalCriterionRefs": []
+    }
+  ],
+  "repetitions": 2
+}

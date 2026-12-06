@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://trial-runner.invalid/integrations/mcp/setup/v1",
+  "title": "trialyard-mcp/setup/v1",
+  "description": "Test-time declaration for running a Node function agent against an MCP stdio server through the Trialyard MCP environment adapter.",
+  "type": "object",
+  "properties": {
+    "schemaVersion": { "const": "trialyard-mcp/setup/v1" },
+    "agent": {
+      "type": "object",
+      "properties": {
+        "entrypoint": { "type": "string", "minLength": 1, "maxLength": 256, "pattern": "\\.(js|mjs)$" },
+        "files": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 256 }, "minItems": 1, "maxItems": 128, "uniqueItems": true },
+        "modelCapture": { "enum": ["not_applicable", "reported", "accounted"] },
+        "modelCaptureReason": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "requireUsage": { "type": "boolean" },
+        "secretBindings": { "type": "array", "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]{0,127}$" }, "maxItems": 32, "uniqueItems": true }
+      },
+      "required": ["entrypoint", "files", "modelCapture", "modelCaptureReason", "requireUsage", "secretBindings"],
+      "additionalProperties": false
+    },
+    "server": {
+      "type": "object",
+      "properties": {
+        "argv": { "type": "array", "prefixItems": [{ "const": "node" }, { "type": "string", "minLength": 1, "maxLength": 256 }], "items": { "type": "string", "maxLength": 4096 }, "minItems": 2, "maxItems": 32 },
+        "files": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 256 }, "minItems": 1, "maxItems": 128, "uniqueItems": true },
+        "stateResource": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "callTimeoutMs": { "type": "integer", "minimum": 100, "maximum": 600000 }
+      },
+      "required": ["argv", "files", "stateResource", "callTimeoutMs"],
+      "additionalProperties": false
+    },
+    "fixture": {
+      "type": "object",
+      "properties": {
+        "initialState": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "schema": { "type": "string", "minLength": 1, "maxLength": 256 }
+      },
+      "required": ["initialState", "schema"],
+      "additionalProperties": false
+    },
+    "scenarios": { "type": "array", "items": { "type": "object" }, "minItems": 1, "maxItems": 20 },
+    "repetitions": { "type": "integer", "minimum": 1, "maximum": 100 },
+    "limits": { "type": "object" }
+  },
+  "required": ["schemaVersion", "agent", "server", "fixture", "scenarios", "repetitions"],
+  "additionalProperties": false
+}
