@@ -2,6 +2,8 @@
 
 **CURRENT — 2026-09-10:** `rebuild` refreshes a connection created by `connect` for the self-contained ESM `node-function/v1` template and its reference inventory environment. It copies the declared runtime files, regenerates their artifact manifests and validates a new connection against the retained parent. No manual inventory or digest editing is required.
 
+**CURRENT — 2026-12-06:** the D8 release changed the template's wrapper and `engines`. A connection made by an earlier release still runs its prepared plan, but `rebuild` refuses it with `REBUILD_CONFIGURATION_CHANGED`, because rebuild accepts only byte-identical non-source inputs. Create a fresh connection with `connect` and rebuild from that.
+
 ```sh
 trial rebuild /absolute/baseline/connection.json \
   --source /absolute/agent \
