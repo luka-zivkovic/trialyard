@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "trialyard-mcp/setup/v1",
+  "agent": {
+    "entrypoint": "claude-agent.js",
+    "files": [
+      "claude-agent.js"
+    ],
+    "modelCapture": "accounted",
+    "modelCaptureReason": "Every Messages API attempt is recorded by the agent at its node:https boundary: intent before the request, observed once the request body is written to the connection, then the outcome with provider-reported usage when present. Thinking blocks are recorded as markers only. Requests go through the HTTPS proxy and extra CA file named by the TRIALYARD_HTTPS_PROXY and TRIALYARD_CA_FILE bindings.",
+    "requireUsage": false,
+    "secretBindings": [
+      "ANTHROPIC_API_KEY",
+      "TRIALYARD_HTTPS_PROXY",
+      "TRIALYARD_CA_FILE"
+    ]
+  },
+  "server": {
+    "argv": [
+      "node",
+      "server.mjs"
+    ],
+    "files": [
+      "server.mjs"
+    ],
+    "stateResource": "trial://state",
+    "callTimeoutMs": 10000
+  },
+  "fixture": {
+    "initialState": "fixture.json",
+    "schema": "fixture.schema.json"
+  },
+  "scenarios": [
+    {
+      "schemaVersion": "trial-runner/scenario/v1",
+      "id": "book-monday",
+      "description": "Book one slot, then ask which bookings exist",
+      "messages": [
+        {
+          "id": "book",
+          "role": "user",
+          "content": "Please book the Monday 9am slot for Ana."
+        },
+        {
+          "id": "follow-up",
+          "role": "user",
+          "content": "Which bookings do I have?"
+        }
+      ],
+      "provenance": {
+        "origin": "independent-reference",
+        "exposure": "runner-development"
+      },
+      "externalCriterionRefs": []
+    }
+  ],
+  "repetitions": 2,
+  "limits": {
+    "prepareMs": 60000,
+    "trialMs": 900000,
+    "stopGraceMs": 500,
+    "snapshotMs": 15000,
+    "cleanupMs": 15000,
+    "maxTurns": 20,
+    "maxFrameBytes": 1048576,
+    "maxEvents": 10000,
+    "maxRecordedBytes": 67108864
+  }
+}

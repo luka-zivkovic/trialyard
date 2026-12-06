@@ -19,7 +19,9 @@ src/discovery/         # bounded static inspection and versioned templates
 src/export/            # native bundle and assessment-input mapping
 reference/             # independently specified scripted agent/environment
 test/                  # conformance, failure injection, consumer verification
-integrations/          # external adapters, each with declared support/fidelity
+integrations/          # external adapters, each with declared support/fidelity (including the test-time MCP adapter)
+consumers/             # separate evidence consumers that import no producer code
+benchmarks/            # pre-registered harness checks with frozen inputs and recorded results
 ```
 
 The core must not import integrations, a model-provider SDK, repository-specific schemas or tracing-vendor clients. Packaging must allow reference tests to run with no customer repository, traces, database or model credentials. Select and lock exact toolchain versions at M0. The names above specify responsibility, not a requirement to split a tiny first implementation into many packages.
@@ -34,6 +36,8 @@ The core must not import integrations, a model-provider SDK, repository-specific
 | M3 — first external integration | Onboard an external application using the same published configuration, adapter and evidence contracts | Real agent execution in a disposable environment; record manual work and fidelity; observe a controlled regression and correction under separately reviewed expectations; no customer-specific core branches |
 | M4 — assessment handoff | Qualified external assessment-input consumer and documented portfolio mappings | A consumer verifies an actual bundle, applies an independent criterion, retains source identity and incompleteness, and rejects tampering; specific portfolio support requires the owning consumer's contract checks |
 | M5 — broader reuse | A second unrelated agent integration | Measured setup effort, adapter changes and capability gaps; same core contracts or an explicit generally justified contract revision |
+
+**CURRENT (D8, 2026-12-06):** refused tool calls, setup/v2 scenarios and faults, fault matrices, the state change in `show`, the test-time MCP adapter and the state-assertion consumer are implemented with scripted and synthetic qualification. The claim-effect benchmark passed with scripted candidates. **TARGET:** the M3 exit still needs a real agent. The first step is a real-model run of the Claude example agent against the MCP booking server, in a later session with an API key. Until then, nothing here qualifies real-agent behavior.
 
 M1 is a developer preview. M2–M4 qualify the first customer MVP for its documented supported integration. M5 is the gate for broader plug-and-play claims. This sequence avoids building a universal mock catalog before testing whether one honest onboarding path works.
 
@@ -56,7 +60,7 @@ Reference variants inject a duplicate physical reservation under a new key, a fa
 | A05 | Declared tool failure before mutation | Error captured with unchanged state; no invented result |
 | A06 | Lost response after mutation | Actual dispatch and unknown response outcome retained; independent snapshot shows available truth; no runner auto-replay |
 | A07 | Agent intentionally repeats a call | Every physical attempt recorded; idempotency applies only under the environment's stated contract |
-| A08 | Unsupported tool or capture capability | Required preflight mismatch prevents dispatch; newly encountered unsupported operation yields an explicit environment/adapter gap |
+| A08 | Unsupported tool or capture capability | Required preflight mismatch prevents dispatch. A routed call to an undeclared tool, or with arguments that fail the pinned schema, is refused before dispatch and recorded as a runner-observed `not_dispatched` operation; the trial continues (D8). Other newly encountered unsupported operations yield an explicit environment/adapter gap |
 | A09 | Timeout or cancellation | No new work dispatched; bounded local stop and cleanup; unresolved remote activity remains unknown |
 | A10 | Agent/model error vs broken adapter | Correct execution category and error boundary, with completeness assessed independently |
 | A11 | Missing final snapshot or unresolved later write | Required final-state evidence incomplete, even if assistant says success |

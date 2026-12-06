@@ -6,7 +6,7 @@ Use this when the selected repository has no Trialyard declarations, when the us
 
 Use an explicitly supplied Trialyard checkout when available. Otherwise locate an installed CLI or choose a separate tooling directory for the public source checkout. Keep the user's agent repository as the candidate; cloning Trialyard or running its reference example does not connect that candidate.
 
-The source-distributed preview is built with the runtime versions declared in `.nvmrc` and `package.json`. The current versions are Node 24.15.0 and npm 11.12.1:
+The source-distributed preview is built with the runtime versions declared in `.nvmrc` and `package.json`. `package.json` accepts any Node 24.x; `.nvmrc` pins 24.15.0, the qualified version. npm is 11.12.1:
 
 ```sh
 git clone https://github.com/luka-zivkovic/trialyard.git /absolute/tooling/trialyard

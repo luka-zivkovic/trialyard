@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/luka-zivkovic/trialyard/actions/workflows/ci.yml"><img src="https://github.com/luka-zivkovic/trialyard/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/status-developer_preview-d5ef76?labelColor=172622" alt="Developer preview">
-  <img src="https://img.shields.io/badge/Node-24.15.0-87bfa4?labelColor=172622" alt="Node 24.15.0">
+  <img src="https://img.shields.io/badge/Node-24.x-87bfa4?labelColor=172622" alt="Node 24.x">
 </p>
 
 <p align="center">
@@ -27,10 +27,11 @@ An agent saying “done” and a completed action are different observations. Tr
 | --- | --- |
 | **Controlled environments** | Stateful fixtures or adapter-owned disposable services, reset for every repetition. |
 | **Repeatable scenarios** | Scripted turns, fixed repetitions, explicit inputs, and source identities. |
-| **Failure exercises** | Declared tool faults, timeouts, cancellation, and cleanup diagnostics. |
-| **Inspectable evidence** | Conversations, operation records, independent state snapshots, and explicit capture gaps. |
+| **Failure exercises** | Declared tool faults, a generated fault matrix per tool, timeouts, cancellation, and cleanup diagnostics. |
+| **Inspectable evidence** | Conversations, operation records (including tool calls refused before dispatch), independent state snapshots, a before/after state change, and explicit capture gaps. |
+| **Your own tools** | A test-time adapter that runs your agent against your own MCP stdio server, started fresh and seeded for every trial. |
 | **An iteration workflow** | Retained connections and source rebuilds that preserve the trial configuration and parent lineage. |
-| **Portable handoffs** | Digest-verified bundles and explicit exports for external assessment. |
+| **Portable handoffs** | Digest-verified bundles, explicit exports, and a separate consumer that runs your own state assertions over verified bundles. |
 
 Repeatability covers the declared setup and procedure; model responses can still vary.
 
@@ -38,7 +39,7 @@ Repeatability covers the declared setup and procedure; model responses can still
 
 The independent example runs locally with **no model key, account, database, or external agent repository**. It uses a scripted agent and a small inventory environment to demonstrate the full execution and evidence path.
 
-Use Node **24.15.0** and npm **11.12.1** on macOS or Linux. With [nvm](https://github.com/nvm-sh/nvm) installed:
+Use Node **24.x** and npm **11.12.1** on macOS or Linux. Node 24.15.0, pinned in `.nvmrc`, is the qualified version; every bundle records the version that ran. With [nvm](https://github.com/nvm-sh/nvm) installed:
 
 ```sh
 git clone https://github.com/luka-zivkovic/trialyard.git
@@ -94,7 +95,7 @@ npm run trial -- run /absolute/new-connection/prepared/plan.json --request basel
 npm run trial -- show --request baseline --store /absolute/trial-store --format text
 ```
 
-Review the prepared scenario, fixture, limits, and capture profile before execution. `connect` reads public declarations and copies selected source; it does not install dependencies or infer your application's environment. Unsupported declarations produce a blocked draft with specific requirements.
+Review the prepared scenarios, fixture, limits, and capture profile before execution. `connect` reads public declarations and copies selected source; it does not install dependencies or infer your application's environment. Unsupported declarations produce a blocked draft with specific requirements.
 
 After an intentional source edit, preserve the trial configuration in a new connection:
 
@@ -104,6 +105,17 @@ npm run trial -- rebuild /absolute/new-connection/connection.json \
 ```
 
 Run the new prepared plan with a new request ID. The previous connection and evidence remain available. [Rebuild details →](docs/connection-rebuild.md)
+
+### Exercise tool faults
+
+A `trial-runner/setup/v2` declaration can list several scenarios and a fault selection. `connect` then also writes a fault matrix: a baseline cell plus one cell per selected tool and fault mode, where the cells differ only in their fault plan. You can also generate a matrix from any fault-free plan:
+
+```sh
+npm run trial -- matrix /absolute/new-connection/prepared/plan.json --out /absolute/fault-matrix --tools reserve --modes error_before,lost_after
+npm run trial -- run-matrix /absolute/fault-matrix/matrix.json --request faults --store /absolute/trial-store
+```
+
+Each cell runs as its own request (`faults.<cell>`). `show` adds the state change between the initial and final snapshots for each trial. It is evidence, not a verdict. [Failure guide →](docs/exercising-failures.md)
 
 For custom frameworks or services, use an explicit agent/environment adapter. The optional [setup skill](docs/connection-setup.md) guides source discovery, unresolved owner decisions, capability declarations, and bounded qualification.
 
@@ -121,7 +133,10 @@ The skill can help build the CLI, investigate your agent, and prepare the suppor
 
 | Path | Current scope |
 | --- | --- |
-| [Node function](docs/assisted-setup.md) | Assisted setup and source rebuilds for a declared ESM function with the reference inventory. |
+| [Node function](docs/assisted-setup.md) | Assisted setup and source rebuilds for a declared ESM function with the reference inventory, including setup/v2 scenarios and faults. |
+| [MCP tools](integrations/mcp/README.md) | Test-time MCP stdio adapter: your Node function agent against your own seedable MCP server. Includes a synthetic booking server, a scripted agent and a Claude example agent. |
+| [State assertions](consumers/state-assertions/README.md) | Separate consumer: your predicates over verified bundles, reported as pass, fail or indeterminate. The core stays verdict-free. |
+| [Claim-effect benchmark](benchmarks/claim-effect/README.md) | Pre-registered check that the harness and assertions catch scripted agents whose words and side effects disagree, including under injected faults. |
 | [Pi / Webdesk](integrations/pi-webdesk/native-guide.md) | Real Pi loop and original tool callbacks, a local scripted provider, approvals, file/session evidence, and source iteration. Requires the pinned external checkout. |
 | [Pi file cases](integrations/pi-webdesk/cases-guide.md) | Reuse a compiled connection across declared recovery paths. |
 | [Pi assessment consumer](consumers/pi-assessment/README.md) | Separate assessment of a frozen approval criterion, with retained source identity and explicit missing evidence. |
@@ -144,6 +159,8 @@ Read the [product charter](PRODUCT.md), [current support](docs/current-preview.m
 npm run typecheck
 npm test
 npm run test:pi
+npm run test:mcp
+npm run test:state-assertions
 npm --prefix consumers/pi-assessment ci --ignore-scripts
 npm run test:assessment
 npm run check:docs

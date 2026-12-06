@@ -56,5 +56,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm run test:pi
+      - run: npm run test:mcp
+      - run: npm run test:state-assertions
       - run: npm --prefix consumers/pi-assessment ci --ignore-scripts
       - run: npm run test:assessment

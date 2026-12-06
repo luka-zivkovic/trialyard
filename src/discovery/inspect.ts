@@ -4,7 +4,8 @@ import { exampleFiles } from "../cli/init.js";
 import { hash, jsonBytes } from "../core/files.js";
 import { validateSecretBindings } from "../core/privacy.js";
 import { contract } from "../contracts/validate.js";
-import type { DiscoveryReport, Setup, TemplateIdentity } from "./types.js";
+import type { DiscoveryReport, NormalizedSetup, Setup, SetupV2, TemplateIdentity } from "./types.js";
+import { tools as inventoryTools } from "../../reference/contract.js";
 import { DiscoveryError, discoveryMessage, fail, publicJson, publicPath, readPublic, record, repositoryRoot } from "./safe.js";
 import { setupIssue } from "./diagnostics.js";
 
@@ -16,26 +17,40 @@ export async function templateFiles(): Promise<{ files: Map<string, Buffer>; ide
   return { files, identity };
 }
 
-export function setupDeclaration(value: unknown): Setup {
+export function setupDeclaration(value: unknown): NormalizedSetup {
+  let version: unknown;
   if (value && typeof value === "object" && !Array.isArray(value)) {
     const declaration = value as Record<string, unknown>;
-    if (declaration.schemaVersion !== "trial-runner/setup/v1") fail("UNSUPPORTED_SETUP_VERSION");
+    version = declaration.schemaVersion;
+    if (version !== "trial-runner/setup/v1" && version !== "trial-runner/setup/v2") fail("UNSUPPORTED_SETUP_VERSION");
     if (declaration.template !== "node-function/v1") fail("UNSUPPORTED_AGENT_TEMPLATE");
     const environment = declaration.environment as { template?: unknown } | undefined;
     if (!environment || environment.template !== "reference-inventory/v1") fail("UNSUPPORTED_ENVIRONMENT_TEMPLATE");
   }
-  let setup: Setup;
-  try { setup = contract<Setup>("setup", value); } catch (error) { return fail("INVALID_SETUP", setupIssue(error)); }
+  let setup: NormalizedSetup;
+  try {
+    if (version === "trial-runner/setup/v2") {
+      const { faults, ...declared } = contract<SetupV2>("setupV2", value);
+      setup = { ...declared, faults: faults ? { modes: faults.modes, tools: faults.tools ?? inventoryTools.map(tool => tool.name), invocation: faults.invocation ?? 1 } : null };
+    } else {
+      const { scenario, ...declared } = contract<Setup>("setup", value);
+      setup = { ...declared, scenarios: [scenario], faults: null };
+    }
+  } catch (error) { return fail("INVALID_SETUP", setupIssue(error)); }
   // Apply policy to the whole inventory BEFORE reading or inspecting any candidate file.
   for (const name of setup.agent.files) publicPath(name);
   publicPath(setup.agent.entrypoint);
   if (!/\.(js|mjs)$/.test(setup.agent.entrypoint) || !setup.agent.files.includes(setup.agent.entrypoint)) fail("ENTRYPOINT_NOT_DECLARED");
   if (new Set(setup.agent.files.map(n => n.toLowerCase())).size !== setup.agent.files.length) fail("AMBIGUOUS_SOURCE_PATHS");
-  if (setup.scenario.fixture !== undefined) fail("UNSUPPORTED_SCENARIO_FIXTURE");
-  if (new Set(setup.scenario.messages.map(m => m.id)).size !== setup.scenario.messages.length || setup.scenario.messages.length > (setup.limits?.maxTurns ?? 20)) fail("INVALID_SCENARIO");
+  if (new Set(setup.scenarios.map(s => s.id)).size !== setup.scenarios.length) fail("DUPLICATE_SCENARIO_ID");
+  for (const scenario of setup.scenarios) {
+    if (scenario.fixture !== undefined) fail("UNSUPPORTED_SCENARIO_FIXTURE");
+    if (new Set(scenario.messages.map(m => m.id)).size !== scenario.messages.length || scenario.messages.length > (setup.limits?.maxTurns ?? 20)) fail("INVALID_SCENARIO");
+    if (new Set(scenario.externalCriterionRefs).size !== scenario.externalCriterionRefs.length) fail("INVALID_SCENARIO");
+  }
   if (!setup.agent.modelCaptureReason.trim()) fail("INVALID_SETUP");
-  if (new Set(setup.scenario.externalCriterionRefs).size !== setup.scenario.externalCriterionRefs.length) fail("INVALID_SCENARIO");
   if (setup.agent.requireUsage && setup.agent.modelCapture === "not_applicable") fail("CONTRADICTORY_MODEL_CAPTURE");
+  if (setup.faults && setup.faults.tools.some(name => !inventoryTools.some(tool => tool.name === name))) fail("UNKNOWN_FAULT_TOOL");
   try { validateSecretBindings(setup.agent.secretBindings.map(name => ({ name, recipient: "agent" }))); }
   catch { return fail("UNSUPPORTED_SECRET_BINDING"); }
   return setup;
@@ -50,7 +65,7 @@ const messages: Record<string, string> = {
   SETUP_MISSING: "Add trial-runner.setup.json declaring the agent files, function template, environment and scenario.",
   SETUP_UNREADABLE: "The setup declaration must be a bounded regular file with no symlink or hardlink.",
   SETUP_INVALID: "The setup declaration must be bounded strict JSON with an object root.",
-  UNSUPPORTED_SETUP_VERSION: "Use the supported trial-runner/setup/v1 declaration version.",
+  UNSUPPORTED_SETUP_VERSION: "Use a supported declaration version: trial-runner/setup/v1, or trial-runner/setup/v2 for several scenarios and a fault matrix.",
   UNSUPPORTED_AGENT_TEMPLATE: "This release provides node-function/v1. Other function, HTTP, TypeScript and framework adapters require explicit integration work.",
   UNSUPPORTED_ENVIRONMENT_TEMPLATE: "Explicitly select reference-inventory/v1 only when its tools fit the candidate. Other services require their own environment adapter.",
   INVALID_SETUP: "Use the closed setup/v1 schema: node-function/v1 and explicit reference-inventory/v1 are the supported templates.",
@@ -61,6 +76,8 @@ const messages: Record<string, string> = {
   AMBIGUOUS_SOURCE_PATHS: "File paths must be distinct on case-insensitive filesystems.",
   UNSUPPORTED_SCENARIO_FIXTURE: "The selected environment supplies its own explicit fixture; scenario fixture overrides need another adapter.",
   INVALID_SCENARIO: "Use unique message IDs within the declared turn limit.",
+  DUPLICATE_SCENARIO_ID: "Give every scenario in setup/v2 a distinct id.",
+  UNKNOWN_FAULT_TOOL: "Fault matrix tools must be tools of the selected environment: stock, reserve or reservations for reference-inventory/v1.",
   CONTRADICTORY_MODEL_CAPTURE: "Model usage cannot be required when model capture is not applicable.",
   UNSUPPORTED_SECRET_BINDING: "Declare only supported credential environment-variable names, never runtime-control variables or values.",
 };
@@ -122,7 +139,10 @@ export async function inspectRepository(directory: string): Promise<DiscoveryRep
   if (declaration) {
     try {
       const setup = setupDeclaration(declaration.value);
-      for (const fact of ["agent: node-function/v1", "environment: reference-inventory/v1", `model capture: ${setup.agent.modelCapture}`, "dependencies: declared-files-only"]) {
+      const facts = ["agent: node-function/v1", "environment: reference-inventory/v1", `model capture: ${setup.agent.modelCapture}`, "dependencies: declared-files-only"];
+      if (setup.schemaVersion === "trial-runner/setup/v2") facts.push(`scenarios: ${setup.scenarios.length}`);
+      if (setup.faults) facts.push(`fault matrix: ${setup.faults.tools.join(", ")} x ${setup.faults.modes.join(", ")} at invocation ${setup.faults.invocation}`);
+      for (const fact of facts) {
         report.findings.push({ kind: "connection", source: declaration.source, fact, interpretation: "Operator declaration; compatibility and capture coverage require an explicit run and review.", certainty: "user_declared" });
       }
     } catch (error) { unresolved(error instanceof DiscoveryError ? error.code : "INVALID_SETUP", error instanceof DiscoveryError && error.detail ? discoveryMessage(error) : undefined); }

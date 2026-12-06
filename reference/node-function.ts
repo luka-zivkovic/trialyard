@@ -43,7 +43,13 @@ const peer = new AdapterPeer(async (frame: Frame) => {
     };
     let output: string;
     try { output = await agent.runTurn({ input, history: structuredClone(history), bindings: structuredClone(bindings), signal: abort.signal, tool, models }); }
-    catch { turnOpen = false; active = false; if (!abort.signal.aborted) peer.notify("agent_error", { message: "Candidate runTurn failed" }); return; }
+    catch (error) {
+      turnOpen = false; active = false;
+      // Keep the candidate's own explanation; the runner masks bound secrets and bounds terminal text.
+      const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      if (!abort.signal.aborted) peer.notify("agent_error", { message: `Candidate runTurn failed: ${detail.slice(0, 900)}` });
+      return;
+    }
     turnOpen = false; active = false;
     if (abort.signal.aborted) return;
     if (pendingTools) throw new Error("runTurn returned with unawaited tool calls");

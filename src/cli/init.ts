@@ -10,7 +10,7 @@ export async function exampleFiles(example: "inventory" | "model-accounting" = "
     const source = fileURLToPath(new URL("../../", import.meta.url)); // dist/
     const names = ["reference/agent.js", "reference/model-agent.js", "reference/environment.js", "reference/contract.js", "src/sdk/peer.js", "src/sdk/models.js"];
     const runtime = new Map<string, Buffer>(await Promise.all(names.map(async name => [name, await fs.readFile(path.join(source, name))] as const)));
-    runtime.set("package.json", jsonBytes({ private: true, type: "module", engines: { node: "24.15.0" } }));
+    runtime.set("package.json", jsonBytes({ private: true, type: "module", engines: { node: "24.x" } }));
     const artifact = { schemaVersion: "trial-runner/artifact/v1", files: [...runtime].map(([name, bytes]) => ({ path: name, bytes: bytes.length, sha256: hash(bytes) })).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0) };
     const limits = { prepareMs: 60000, trialMs: 120000, stopGraceMs: 500, snapshotMs: 15000, cleanupMs: 15000, maxTurns: 20, maxFrameBytes: 1048576, maxEvents: 10000, maxRecordedBytes: 67108864 };
     const plan: Plan = {

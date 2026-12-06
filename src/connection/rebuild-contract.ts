@@ -76,9 +76,11 @@ export function describeRebuild(parentBytes: Buffer, value: ConnectionRecipe): R
     if (recipe.method !== "prepared-plan/v1" || recipe.plan?.path !== "prepared/plan.json" || recipe.id !== "node-function-connection") fail("UNSUPPORTED_REBUILD_CONNECTION");
     recipe.sources.filter(sourceCode).forEach(file => publicPath(file.path));
   }
-  const mutable = new Set(["prepared/agent-artifact.json", "prepared/setup-provenance.json", "prepared/inspection.json", "prepared/preparation.json",
-    ...[...parent.sources, ...current.sources].filter(sourceCode).map(file => `prepared/candidate/${file.path}`)]);
-  const preserved = (recipe: ConnectionRecipe) => recipe.files.filter(file => !mutable.has(file.path) && !lineageFile(file.path)).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  const derived = ["agent-artifact.json", "setup-provenance.json", ...[...parent.sources, ...current.sources].filter(sourceCode).map(file => `candidate/${file.path}`)];
+  const mutable = new Set(["prepared/inspection.json", "prepared/preparation.json", "prepared/matrix/matrix.json", ...derived.map(name => `prepared/${name}`)]);
+  // A setup/v2 fault matrix holds the same derived files once per cell; every other cell input is preserved.
+  const cellCopy = (name: string): boolean => { const match = /^prepared\/matrix\/cells\/[A-Za-z0-9_.:-]+\/(.+)$/.exec(name); return !!match && derived.includes(match[1]!); };
+  const preserved = (recipe: ConnectionRecipe) => recipe.files.filter(file => !mutable.has(file.path) && !cellCopy(file.path) && !lineageFile(file.path)).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const preservedFiles = preserved(parent);
   if (!isDeepStrictEqual(preservedFiles, preserved(current)) || !isDeepStrictEqual(parent.skill, current.skill)) fail("REBUILD_CONFIGURATION_CHANGED");
   const artifact = (recipe: ConnectionRecipe) => recipe.files.find(file => file.path === "prepared/agent-artifact.json")?.sha256 ?? fail("UNSUPPORTED_REBUILD_CONNECTION");

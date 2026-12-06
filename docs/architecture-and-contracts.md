@@ -184,3 +184,13 @@ Before runtime code depends on these contracts, implement closed JSON Schemas us
 ## M2 implementation binding
 
 **CURRENT:** [Assisted setup](assisted-setup.md) binds the target discovery/preparation flow to `node-function/v1` and explicit `reference-inventory/v1`. The experimental closed contracts are `$defs.setup`, `discovery`, `setupDraft`, `setupProvenance` and `preparation` in `contracts/v1.schema.json`. `src/discovery` reads only public declarations during inspection and explicit allowlisted source during preparation. The process wrapper preserves candidate source and connects its documented function hook to the existing M1 protocol. Missing declarations yield a blocked draft, not a replacement agent or inferred environment. Runtime qualification and limitations are recorded separately in [current support](current-preview.md).
+
+## D8 implementation binding
+
+**CURRENT (2026-12-06, decision D8 in [decisions](decisions.md)):**
+
+- **Refused tool calls.** The runner validates each routed `tool_call` against the declared tools and their pinned input schemas before dispatch. A refusal is a `runner_observed` operation that closes as `not_dispatched`, with an error starting `Rejected before dispatch:`. The agent receives that `tool_result` and the turn continues. Previously such a call ended the trial as a protocol error. Verifiers from before this change refuse bundles that contain these operations rather than misreading them.
+- **Candidate errors.** An exception from a Node function `runTurn` keeps its name and message, bounded and masked, in the trial reason.
+- **Setup and matrices.** `$defs.setupV2` (`trial-runner/setup/v2`) adds `scenarios` and an optional `faultSelection`. `$defs.matrix` (`trial-runner/matrix/v1`) binds a base plan's identity to a baseline cell and one cell per tool and fault mode. The cells are ordinary plans that differ only in `environment.faultPlan`, and `run-matrix` re-verifies every cell's bytes before running it.
+- **State change.** `$defs.stateDiff` (`trial-runner/state-diff/v1`) is a presentation of a verified bundle's initial and final environment observations, computed by `show`. It lists at most 200 changes with RFC 6901 paths, marks redacted or unstable snapshots, and reports `not_available` with a reason when a snapshot or verification is missing. It is not stored in the bundle and is not a verdict.
+- **Outside the core.** The test-time MCP adapter is an integration (`integrations/mcp`) built on the existing environment adapter contract. The state-assertion package is a separate consumer (`consumers/state-assertions`) that imports no producer code. Neither changes the evidence contract.

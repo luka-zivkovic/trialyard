@@ -13,6 +13,7 @@ import { Worker, WorkerFailure, WireBudget, DeadlineError, CancelledError, befor
 import { Journal, CaptureLimitError } from "./journal.js";
 import { finalizeBundle } from "./bundle.js";
 import { verifyAcceptance } from "./acceptance.js";
+import { REJECTED_PREFIX } from "../contracts/verify.js";
 import { PrivacyError, SecretContext } from "./privacy.js";
 
 interface Options { requestId: string; store: string; signal?: AbortSignal; deadlineAt?: string; rerunOf?: string; secretEnvironment?: NodeJS.ProcessEnv; }
@@ -55,8 +56,12 @@ export async function runPlan(filename: string, options: Options): Promise<RunRe
   }
 }
 
+/** D8: any Node 24.x release may run trials; 24.15.0 is the qualified version. Each bundle records the version that ran. */
+export const QUALIFIED_NODE = "24.15.0";
+export const nodeSupported = (version: string = process.versions.node, platform: string = process.platform): boolean => /^24\.\d+\.\d+$/.test(version) && platform !== "win32";
+
 async function runInternal(filename: string, options: Options, secrets: SecretContext, bindings: Plan["secretBindings"]): Promise<RunResult> {
-  if (process.versions.node !== "24.15.0" || process.platform === "win32") throw new Error("This preview requires Node 24.15.0 on macOS or Linux");
+  if (!nodeSupported()) throw new Error(`This preview requires Node 24.x on macOS or Linux (qualified: ${QUALIFIED_NODE})`);
   if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(options.requestId)) throw new Error("Invalid request ID");
   const resolved = await resolvePlan(filename);
   if (!isDeepStrictEqual(resolved.plan.secretBindings, bindings)) throw new PrivacyError("Secret bindings changed during preflight");
@@ -245,7 +250,23 @@ async function executeTrial(resolved: ResolvedPlan, selected: ResolvedPlan["scen
     if (Date.now() >= deadline) throw new DeadlineError("Deadline reached");
     const name = String(frame.payload.tool);
     const validate = resolved.toolInputs.get(name);
-    if (!validate || !validate(frame.payload.args)) throw new WorkerFailure("protocol", "Unsupported tool or invalid arguments");
+    if (!validate || !validate(frame.payload.args)) {
+      // A hallucinated tool or schema-invalid arguments is candidate behavior, not an infrastructure
+      // failure: record the attempt durably, never dispatch it, and return the rejection to the agent.
+      const id = randomUUID(), logicalCallId = frame.payload.logicalCallId as string | null;
+      const error = validate ? `${REJECTED_PREFIX} arguments do not match the tool's input schema` : `${REJECTED_PREFIX} unknown tool`;
+      // Unvalidated arguments can use a bound secret as an object key, which field masking cannot
+      // represent. Record the whole attempted value as redacted rather than stopping capture.
+      let attempted = frame.payload.args!;
+      try { secrets.mask.json(attempted); }
+      catch (failure) { if (!(failure instanceof PrivacyError)) throw failure; attempted = "REDACTED"; journal.redactedPaths.add("events.ndjson"); }
+      await journal.append("operation.dispatch_intent", { boundary: "tool", owner: "runner", name, args: attempted }, { operationId: id, turnId, logicalCallId });
+      operations.set(id, { id, turnId: turnId!, logicalCallId, boundary: "tool", owner: "runner", observed: false, outcome: null });
+      await journal.append("operation.finished", { outcome: "not_dispatched", value: null, error }, { operationId: id, turnId, logicalCallId });
+      operations.get(id)!.outcome = "not_dispatched";
+      worker.reply(frame, "tool_result", { operationId: id, outcome: "not_dispatched", value: null, error });
+      return;
+    }
     const id = randomUUID();
     const op: Operation & { turnId: string } = { id, turnId: turnId!, logicalCallId: frame.payload.logicalCallId as string | null, boundary: "tool", owner: "runner", observed: false, outcome: null };
     await journal.append("operation.dispatch_intent", { boundary: "tool", owner: "runner", name, args: frame.payload.args! }, { operationId: id, turnId, logicalCallId: op.logicalCallId });

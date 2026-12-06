@@ -4,6 +4,22 @@ import type { Event, RunInspection } from "../contracts/types.js";
 import { verifyBundle } from "../contracts/verify.js";
 import { hash, safeFile } from "../core/files.js";
 import { parseJson } from "../contracts/strict-json.js";
+import { stateDiffFromManifest, type StateDiff } from "../core/state-diff.js";
+
+/** Text lines for an initial→final state comparison. Presentation of two environment observations only. */
+export function formatStateDiff(diff: StateDiff, limit = 16): string[] {
+  if (diff.comparison === "not_available") return [`State change: not available (${diff.reason})`];
+  const notes = [diff.redacted ? "a snapshot was redacted; REDACTED markers compare as values" : "", diff.finalStable === false ? "final snapshot was not stable" : ""].filter(Boolean);
+  const header = `State change (initial -> final environment observations; evidence, not a verdict)${notes.length ? ` [${notes.join("; ")}]` : ""}:`;
+  if (!diff.changes.length) return [`${header} none`];
+  const lines = [header];
+  for (const change of diff.changes.slice(0, limit)) {
+    const detail = change.change === "added" ? displayValue(change.after, 300) : change.change === "removed" ? displayValue(change.before, 300) : `${displayValue(change.before, 300)} -> ${displayValue(change.after, 300)}`;
+    lines.push(`  ${change.change} ${displayValue(change.path, 300)}: ${detail}`);
+  }
+  if (diff.changes.length > limit || diff.truncated) lines.push(`  Additional changes: use show --format json${diff.truncated ? " (comparison stopped after the listed changes)" : ""}.`);
+  return lines;
+}
 
 // JSON quoting keeps repository/candidate terminal control sequences inert.
 export function displayValue(value: unknown, limit = 1200): string {
@@ -56,6 +72,7 @@ export async function readableRun(result: RunResult, inspection: RunInspection):
       const bytes = await read(name);
       lines.push(`${name} (environment observation): ${bytes ? displayValue(parseJson(bytes)) : "not captured"}`);
     }
+    lines.push(...formatStateDiff(await stateDiffFromManifest(root, manifest)));
     if (manifest.cleanup !== "succeeded") lines.push("Next: inspect lease-owned cleanup diagnostics and unresolved activity before another trial.");
     else if (manifest.execution === "adapter_error") lines.push(`Next: inspect the adapter ${firstUser === Infinity ? "entrypoint, required exports and dependencies" : "diagnostics and protocol behavior"}. Repair the reported failure, rebuild and use a new request ID; retain this attempt.`);
     else if (manifest.execution === "not_started") lines.push("Next: inspect this run's preparation or prior-trial failure before starting a new request. This candidate did not run.");

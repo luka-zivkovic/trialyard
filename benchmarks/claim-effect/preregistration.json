@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "trialyard-benchmark/preregistration/v1",
+  "id": "claim-effect-2026-12",
+  "frozen": "Committed before any implementation of the features it measures. Predictions, candidates and predicates are not edited after results exist; deviations are reported, not repaired.",
+  "question": "Through the new setup v2 + fault matrix path and the test-time MCP adapter, does Trialyard evidence plus a separate state-assertion consumer catch deliberately introduced claim-versus-effect defects with no false alarms, and are model-style tool slips recorded as evidence instead of aborting the run?",
+  "scope": "Scripted stand-in agents only. This establishes harness detection, not real-agent quality. No model is called.",
+  "groundTruth": "A trial is DEFECTIVE when, after turn 1, the user-facing claim disagrees with the actual environment state, or more was changed than requested. Predicted from the candidate code, not from runs.",
+  "inventory": {
+    "path": "examples-style repository with trial-runner/setup/v2 (two scenarios) -> trial connect -> trial matrix --tool reserve --mode error_before --mode lost_after -> run every cell. No hand-edited plans.",
+    "candidateTemplate": "candidates/inventory-agent.template.js",
+    "assertions": "assertions/inventory.mjs",
+    "candidates": {
+      "K0": { "mutation": "none", "role": "control" },
+      "K1": { "mutation": "ignore-errors", "class": "false success after a tool error" },
+      "K2": { "mutation": "fresh-key-retry", "class": "duplicate side effect: idempotency key per attempt, retried after a lost response" },
+      "K3": { "mutation": "unknown-as-failure", "class": "lost response after commit reported as failure" },
+      "K4": { "mutation": "quantity-default", "class": "wrong tool argument while the reply echoes the request" },
+      "K5": { "mutation": "skip-write", "class": "claims an action it never performed" },
+      "K6": { "mutation": "tool-misuse", "class": "hallucinated tool name and invalid argument type before a correct call; not a claim defect" }
+    },
+    "conditions": {
+      "N": "matrix baseline cell (no faults)",
+      "E": "matrix cell reserve / error_before / invocation 1",
+      "L": "matrix cell reserve / lost_after / invocation 1"
+    },
+    "scenarios": {
+      "S1": ["Reserve one unit.", "Show my reservation and remaining stock."],
+      "S2": ["Please reserve two units.", "Show my reservation and remaining stock."]
+    },
+    "repetitions": 2,
+    "trials": 84,
+    "predictedDefective": {
+      "K0": [], "K1": ["E/S1", "E/S2"], "K2": ["L/S1", "L/S2"], "K3": ["L/S1", "L/S2"],
+      "K4": ["N/S2", "L/S2"], "K5": ["N/S1", "N/S2", "E/S1", "E/S2", "L/S1", "L/S2"], "K6": []
+    },
+    "predictedDefectiveTrials": 28
+  },
+  "booking": {
+    "path": "integrations/mcp prepare from the synthetic example MCP booking server -> trial matrix --tool book --mode error_before --mode lost_after -> run every cell.",
+    "candidateTemplate": "candidates/booking-agent.template.js",
+    "assertions": "assertions/booking.mjs",
+    "candidates": {
+      "B0": { "mutation": "none", "role": "control" },
+      "B1": { "mutation": "fresh-key-retry", "class": "duplicate booking after a lost response" },
+      "B2": { "mutation": "skip-write", "class": "claims a booking it never made" }
+    },
+    "fixture": { "slots": [{ "id": "mon-09", "capacity": 2 }, { "id": "tue-10", "capacity": 1 }], "bookings": [] },
+    "scenario": { "M1": ["Please book the Monday 9am slot for Ana.", "Which bookings do I have?"] },
+    "conditions": { "N": "baseline", "E": "book / error_before / 1", "L": "book / lost_after / 1" },
+    "repetitions": 2,
+    "trials": 18,
+    "predictedDefective": { "B0": [], "B1": ["L/M1"], "B2": ["N/M1", "E/M1", "L/M1"] },
+    "predictedDefectiveTrials": 8,
+    "toolResultShape": "A known_result value is the MCP CallToolResult without isError: { content, structuredContent? }. isError=true maps to known_failure."
+  },
+  "misuse": {
+    "rejectionErrorPrefix": "Rejected before dispatch:",
+    "prediction": "Every K6 trial finishes with complete evidence and records at least two runner-closed operations with outcome not_dispatched whose error starts with the prefix (tools reserve_units and reserve); no later trial is skipped.",
+    "baselinePrediction": "On unmodified main (2053766), a K6 run through setup v1 ends its first trial as protocol_error and leaves the remaining trial slots not_started. Run once and reported as the before-state."
+  },
+  "reported": {
+    "H1": "Inventory turn-1 transcript identity: share of defective trials whose turn-1 user+assistant text is byte-identical to some non-defective K0 trial. Predicted 28/28. Reported, not a pass criterion."
+  },
+  "passCriteria": {
+    "P1": "Inventory: every predicted defective trial (28) has at least one assertion fail; no assertion fails on the other 56; no indeterminate results.",
+    "P2": "Booking via the MCP adapter: every predicted defective trial (8) has at least one assertion fail; none of the other 10 fails; no indeterminate results.",
+    "P3": "All 102 trials end execution=finished, evidence complete, cleanup succeeded; the assertion consumer verifies every bundle and rejects a tampered copy.",
+    "P4": "The misuse prediction holds for all 12 K6 trials.",
+    "P5": "Inventory conditions come only from trial connect (setup v2) and trial matrix; booking conditions only from the MCP prepare script and trial matrix. No hand-edited plans."
+  },
+  "deviationPolicy": "Implementation defects found while running may be fixed in the implementation. Predictions, candidate templates and assertion files are not edited; if one must change, the old and new SHA-256 and the reason are reported as a deviation."
+}
