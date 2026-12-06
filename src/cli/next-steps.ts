@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,4 +22,6 @@ export function connectionHints(recipe: string, plan: { path: string } | null): 
   process.stderr.write("Review the frozen plan, scenario, fixture and capture profile before execution.\n");
   printCommand("Run a first trial", [process.execPath, cliPath, "run", filename, "--request", "first-trial", "--store", store]);
   inspectionHint("first-trial", store);
+  const matrix = path.join(path.dirname(filename), "matrix", "matrix.json");
+  if (existsSync(matrix)) printCommand("Run the declared fault matrix", [process.execPath, cliPath, "run-matrix", matrix, "--request", "first-matrix", "--store", store]);
 }

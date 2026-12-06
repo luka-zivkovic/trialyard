@@ -4,6 +4,7 @@ import { contract } from "../contracts/validate.js";
 import type { Artifact, Plan, Profile } from "../contracts/types.js";
 import { hash, jsonBytes, writeAtomic } from "../core/files.js";
 import { resolvePlan } from "../core/plan.js";
+import { describeMatrix, matrixCells } from "../core/matrix.js";
 import { compareInspection, inspectRepository, setupDeclaration, templateFiles } from "./inspect.js";
 import type { Preparation } from "./types.js";
 import { DiscoveryError, FILE_LIMIT, TOTAL_LIMIT, declaredFile, fail, metadata, newDestination, publicJson, readPublic, record, repositoryRoot } from "./safe.js";
@@ -26,11 +27,13 @@ export async function prepareRepository(directory: string, output: string, prior
     const result: Preparation = { schemaVersion: "trial-runner/preparation/v1", status: "blocked", template: inspection.template, discoverySha256,
       sources: [...inspection.sources], outputs: [], plan: null, execution: "not_run", nextSteps: [] };
     const files = new Map<string, Buffer>([["inspection.json", jsonBytes(inspection)]]);
+    let faults: { tools: string[]; modes: ("error_before" | "lost_after" | "hang")[]; invocation: number } | null = null;
     const sources = new Map<string, Buffer>();
     if (inspection.status === "declared") {
       const declaration = await readPublic(root, "trial-runner.setup.json");
       if (hash(declaration) !== inspection.sources.find(f => f.path === "trial-runner.setup.json")?.sha256) fail("SOURCE_CHANGED");
       const setup = setupDeclaration(publicJson(declaration));
+      faults = setup.faults;
       // Check the entire inventory before reading ANY source payload, including late invalid entries.
       let total = 0;
       for (const name of setup.agent.files) {
@@ -64,7 +67,13 @@ export async function prepareRepository(directory: string, output: string, prior
       profile.modelCapture = setup.agent.modelCapture;
       profile.modelCaptureReason = setup.agent.modelCaptureReason;
       if (setup.agent.requireUsage) profile.required.modelUsage = true;
-      files.set("plan.json", jsonBytes(plan)); files.set("profile.json", jsonBytes(profile)); files.set("scenario.json", jsonBytes(setup.scenario));
+      if (setup.schemaVersion === "trial-runner/setup/v1") files.set("scenario.json", jsonBytes(setup.scenarios[0]));
+      else {
+        // setup/v2: one pinned file per declared scenario, in declaration order.
+        files.delete("scenario.json");
+        plan.scenarios = setup.scenarios.map((scenario, index) => { files.set(`scenario-${index + 1}.json`, jsonBytes(scenario)); return { path: `scenario-${index + 1}.json` }; });
+      }
+      files.set("plan.json", jsonBytes(plan)); files.set("profile.json", jsonBytes(profile));
       files.set("agent-settings.schema.json", jsonBytes({ type: "object", properties: { entrypoint: { type: "string", enum: [setup.agent.entrypoint] } }, required: ["entrypoint"], additionalProperties: false }));
       const provenance = { schemaVersion: "trial-runner/setup-provenance/v1", template: result.template, discoverySha256, sources: result.sources };
       files.set("setup-provenance.json", jsonBytes(contract("setupProvenance", provenance)));
@@ -73,7 +82,8 @@ export async function prepareRepository(directory: string, output: string, prior
       files.set("environment-artifact.json", artifact(["package.json", "reference/environment.js", "reference/contract.js", "src/sdk/peer.js"]));
       result.status = "prepared";
       result.nextSteps = [["trial", "validate", "plan.json"], ["trial", "run", "plan.json", "--request", "first-trial", "--store", ".trial-runs"], ["trial", "show", "--request", "first-trial", "--store", ".trial-runs", "--format", "text"]];
-      files.set("GETTING_STARTED.md", Buffer.from("# Prepared Node function trial\n\nRun the argv steps in preparation.json from this directory using your installed Trialyard command. Review plan.json, scenario.json, profile.json, fixture.json and setup-provenance.json first. Source code is copied unchanged under candidate/. The reference inventory starts with three units and no reservations.\n\nNo candidate code has run. The files-only dependency and model capture declarations are unverified operator claims. This local execution mode trusts the candidate and is not a security sandbox. Configure declared credential names only for an explicit run, then inspect the recorded outcomes and verify each returned bundle path with `trial verify <bundle-directory>`. Evidence completeness is not a quality verdict.\n"));
+      if (setup.faults) result.nextSteps.push(["trial", "run-matrix", "matrix/matrix.json", "--request", "first-matrix", "--store", ".trial-runs"]);
+      files.set("GETTING_STARTED.md", Buffer.from("# Prepared Node function trial\n\nRun the argv steps in preparation.json from this directory using your installed Trialyard command. Review plan.json, the scenario file(s), profile.json, fixture.json and setup-provenance.json first. A declared fault matrix is under matrix/: each cell is a complete plan that differs from plan.json only in its environment fault plan. Source code is copied unchanged under candidate/. The reference inventory starts with three units and no reservations.\n\nNo candidate code has run. The files-only dependency and model capture declarations are unverified operator claims. This local execution mode trusts the candidate and is not a security sandbox. Configure declared credential names only for an explicit run, then inspect the recorded outcomes and verify each returned bundle path with `trial verify <bundle-directory>`. Evidence completeness is not a quality verdict.\n"));
     } else {
       const draft = { schemaVersion: "trial-runner/setup-draft/v1", template: "node-function/v1", entrypointCandidates: inspection.candidates.map(c => c.argv[1]!), environmentTemplate: null, modelCapture: null, instructions };
       files.set("setup-draft.json", jsonBytes(contract("setupDraft", draft)));
@@ -89,6 +99,13 @@ export async function prepareRepository(directory: string, output: string, prior
     if (result.status === "prepared") {
       const resolved = await resolvePlan(path.join(destination, "plan.json"));
       result.plan = { path: "plan.json", inputSha256: resolved.inputSha256 };
+      if (faults) {
+        // The declared fault matrix: every cell is an ordinary, independently resolvable plan.
+        const generated = matrixCells(resolved, faults);
+        for (const [name, bytes] of generated.files) { await writeAtomic(path.join(destination, "matrix", name), bytes); files.set(`matrix/${name}`, bytes); }
+        const matrix = jsonBytes(await describeMatrix(path.join(destination, "matrix"), resolved, faults, generated.cells));
+        await writeAtomic(path.join(destination, "matrix", "matrix.json"), matrix); files.set("matrix/matrix.json", matrix);
+      }
     }
     await unchanged();
     result.outputs = [...files].map(([name, bytes]) => record(name, bytes)).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);

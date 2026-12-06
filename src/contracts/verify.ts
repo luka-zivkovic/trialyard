@@ -34,6 +34,17 @@ export function requiredGaps(manifest: Pick<Manifest, "execution" | "evidence">,
   return [...new Set(gaps)].sort();
 }
 
+/** Stable error prefix for a tool call the runner rejected before dispatch (D8). */
+export const REJECTED_PREFIX = "Rejected before dispatch:";
+
+/** True when a runner-owned tool intent was closed by the runner as never dispatched with the rejection prefix. */
+export function rejectedBeforeDispatch(events: Event[], intent: Event): boolean {
+  if (intent.payload.owner !== "runner" || intent.source !== "runner_observed") return false;
+  if (events.some(event => event.kind === "operation.dispatch_observed" && event.operationId === intent.operationId)) return false;
+  const closure = events.find(event => event.kind === "operation.finished" && event.operationId === intent.operationId);
+  return closure?.source === "runner_observed" && closure.payload.outcome === "not_dispatched" && String(closure.payload.error).startsWith(REJECTED_PREFIX);
+}
+
 export async function verifyBundle(root: string, expectedDigest?: string): Promise<{ digest: string; manifest: Manifest }> {
   const bytes = await safeFile(root, "manifest.json", 8 * 1024 * 1024);
   const digest = hash(bytes);
@@ -94,8 +105,16 @@ export async function verifyBundle(root: string, expectedDigest?: string): Promi
   for (const event of replay.events) {
     if (event.kind === "operation.dispatch_intent" && event.payload.boundary === "tool") {
       const name = String(event.payload.name), validate = resolved.toolInputs.get(name);
-      if (!validate) throw new Error("Tool is not declared in pinned environment");
-      if (!redactedEvents && !validate(event.payload.args)) throw new Error("Tool arguments violate pinned schema");
+      const rejection = rejectedBeforeDispatch(replay.events, event);
+      // D8: an undeclared tool or schema-invalid arguments is evidence only when the runner itself
+      // closed the attempt as never dispatched. A rejection recorded for a valid call is forged.
+      // Redacted arguments cannot be re-validated, so only the undeclared-name rule applies then.
+      if (!validate) { if (!rejection) throw new Error("Tool is not declared in pinned environment"); }
+      else if (!redactedEvents) {
+        const valid = validate(event.payload.args);
+        if (!valid && !rejection) throw new Error("Tool arguments violate pinned schema");
+        if (valid && rejection) throw new Error("Runner rejection recorded for a valid tool call");
+      }
       toolNames.set(event.operationId!, name);
     } else if (event.kind === "operation.finished" && event.payload.outcome === "known_result" && toolNames.has(event.operationId!)) {
       if (!redactedEvents && !resolved.toolOutputs.get(toolNames.get(event.operationId!)!)!(event.payload.value)) throw new Error("Tool result violates pinned schema");

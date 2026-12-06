@@ -19,6 +19,8 @@ import { readJson, jsonBytes, writeAtomic } from "../core/files.js";
 import type { Scenario } from "../contracts/types.js";
 import { CancelledError } from "../core/process.js";
 import { inspectRun } from "../core/inspect.js";
+import { generateMatrix, runMatrix } from "../core/matrix.js";
+import { runStateDiffs } from "../core/state-diff.js";
 import { exportRedactedBundle, verifyRedactedBundle } from "../export/redacted.js";
 import { ingestEndpoint, ironsideIngest, ironsideKey, loadIronsideSource, postIronsideIngest, verifyIronsideIngest } from "../export/ironside.js";
 
@@ -34,6 +36,8 @@ const help = `Trialyard 0.1.0 — local developer preview
   trial init <new-directory> [--example inventory|model-accounting]
   trial validate <plan.json>
   trial run <plan.json> --request <id> [--store <directory>] [--deadline <ISO time>] [--rerun-of <request-id>]
+  trial matrix <plan.json> --out <new-directory> [--tools <a,b>] [--modes <error_before,lost_after,hang>] [--invocation <n>]
+  trial run-matrix <matrix.json> --request <prefix> [--store <directory>]
   trial show --request <id> [--store <directory>] [--format json|text]
   trial verify <bundle-directory> [--sha256 <expected manifest digest>]
   trial verify <redacted-directory> --source <original-bundle> [--sha256 <expected digest>]
@@ -52,7 +56,7 @@ async function main(args: string[]): Promise<void> {
   if (!command || ["help", "--help", "-h"].includes(command)) { process.stdout.write(help); return; }
   const positional: string[] = [];
   const options = new Map<string, string>();
-  const allowed: Record<string, string[]> = { skill: ["reference"], connect: ["out"], rebuild: ["source", "out", "sha256"], "check-connection": ["sha256"], "check-integration": ["sha256"], inspect: ["out"], prepare: ["out", "inspection"], init: ["example"], validate: [], run: ["request", "store", "deadline", "rerun-of"], show: ["request", "store", "format"], verify: ["sha256", "source"], export: ["format", "out", "redaction", "sha256", "source", "ironside-url"] };
+  const allowed: Record<string, string[]> = { matrix: ["out", "tools", "modes", "invocation"], "run-matrix": ["request", "store"], skill: ["reference"], connect: ["out"], rebuild: ["source", "out", "sha256"], "check-connection": ["sha256"], "check-integration": ["sha256"], inspect: ["out"], prepare: ["out", "inspection"], init: ["example"], validate: [], run: ["request", "store", "deadline", "rerun-of"], show: ["request", "store", "format"], verify: ["sha256", "source"], export: ["format", "out", "redaction", "sha256", "source", "ironside-url"] };
   if (!(command in allowed)) throw new Error("Unknown command; use --help");
   if (rest.includes("--help") || rest.includes("-h")) {
     const syntax = help.split("\n").filter(line => line.startsWith(`  trial ${command} `)).join("\n");
@@ -61,8 +65,10 @@ async function main(args: string[]): Promise<void> {
       prepare: "Lower-level preparation used by connect. --inspection optionally pins an earlier discovery report. Prefer connect for a reusable connection.",
       inspect: "Read public package/setup declarations. Reports declared or blocked; runtime readiness is not checked.",
       rebuild: "Refresh declared Node runtime files while preserving the trial configuration. Requires a new output directory and a compatible retained connection.",
+      matrix: "Expand a fault-free plan into one plan per tool and fault mode, plus a baseline cell, in a new directory. Defaults: every declared tool; modes error_before,lost_after; invocation 1. hang cells wait for the trial deadline.",
+      "run-matrix": "Run every matrix cell sequentially with request IDs <prefix>.<cell>. Cells are re-verified against matrix.json first. Exit 0 only if every cell exits 0; it is not a quality verdict.",
       run: "Explicit execution. Reusing an accepted request returns its recorded run; changed inputs conflict. Use a new request ID for intentional execution.",
-      show: "Read recorded evidence. Use --format text for conversation, state and diagnostics. Supply the same --store used by run.",
+      show: "Read recorded evidence. Use --format text for conversation, state, the initial-to-final state change and diagnostics; JSON adds stateChanges (trial-runner/state-diff/v1). The state change compares two environment observations and is not a verdict. Supply the same --store used by run.",
       "check-connection": "Verify retained bytes and static plan consistency without execution. Does not check live service availability.",
       export: "assessment-input and redacted-bundle write local files. --format ironside maps one verified trial bundle (or a redacted derivative verified with --source) to Ironside native ingest requests: --out writes them offline; --ironside-url posts them to <base URL>/api/v1/ingest using the key in the IRONSIDE_API_KEY environment variable (never an argument). Refuses unverified or digest-mismatched bundles.",
       "check-integration": "Check a discovery/contract pair offline. Exit 0 consistent, 2 unresolved required decisions/capabilities, 1 invalid. Does not check source claims, readiness, qualification or authorization."
@@ -123,6 +129,21 @@ async function main(args: string[]): Promise<void> {
   else if (command === "validate") {
     const result = await resolvePlan(target);
     process.stdout.write(`Static validation succeeded. ${result.scenarios.length * result.plan.repetitions} planned trials; input ${result.inputSha256}. No adapter executed.\n`);
+  } else if (command === "matrix") {
+    const list = (name: string): string[] | undefined => options.has(name) ? need(name).split(",").map(item => item.trim()).filter(Boolean) : undefined;
+    const modes = (list("modes") ?? ["error_before", "lost_after"]) as ("error_before" | "lost_after" | "hang")[];
+    if (modes.some(mode => !["error_before", "lost_after", "hang"].includes(mode))) throw new Error("Unsupported fault mode; use error_before, lost_after or hang");
+    const invocation = options.has("invocation") ? Number(need("invocation")) : undefined;
+    const { matrix, file } = await generateMatrix(target, need("out"), { modes, ...(list("tools") ? { tools: list("tools") } : {}), ...(invocation !== undefined ? { invocation } : {}) });
+    process.stdout.write(JSON.stringify({ matrix: file, cells: matrix.cells.map(cell => ({ id: cell.id, fault: cell.fault, plan: cell.plan })), notice: "No adapter executed. Each cell is an ordinary plan; review before running." }, null, 2) + "\n");
+  } else if (command === "run-matrix") {
+    const abort = new AbortController(); const cancel = (): void => abort.abort();
+    process.on("SIGINT", cancel); process.on("SIGTERM", cancel);
+    try {
+      const result = await runMatrix(target, { requestPrefix: need("request"), store: options.get("store") ?? ".trial-runs", signal: abort.signal });
+      process.stdout.write(JSON.stringify({ ...result, notice: "Execution evidence only; quality assessment remains external" }, null, 2) + "\n");
+      process.exitCode = result.exitCode;
+    } finally { process.off("SIGINT", cancel); process.off("SIGTERM", cancel); }
   } else if (command === "run") {
     const abort = new AbortController(); const cancel = (): void => abort.abort();
     process.on("SIGINT", cancel); process.on("SIGTERM", cancel);
@@ -142,7 +163,7 @@ async function main(args: string[]): Promise<void> {
     });
     const inspection = await inspectRun(result.root, result.index, result.acceptanceSha256);
     if (options.get("format") === "text") process.stdout.write(await readableRun(result, inspection));
-    else process.stdout.write(JSON.stringify({ ...result, inspection, notice: result.index.state === "accepted" ? "Unfinished accepted run: it may be active or interrupted. Inspection does not resume execution or infer missing outcomes." : "Recorded run inspected against its retained evidence" }, null, 2) + "\n");
+    else process.stdout.write(JSON.stringify({ ...result, inspection, stateChanges: await runStateDiffs(result.root, result.index.trials, inspection.trials), notice: result.index.state === "accepted" ? "Unfinished accepted run: it may be active or interrupted. Inspection does not resume execution or infer missing outcomes." : "Recorded run inspected against its retained evidence" }, null, 2) + "\n");
     if (inspection.trials.some(trial => trial.state === "invalid")) process.exitCode = 2;
   } else {
     if (command === "verify" && options.has("source")) {

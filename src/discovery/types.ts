@@ -10,6 +10,19 @@ export interface Setup {
   repetitions: number;
   limits?: Limits;
 }
+export interface FaultSelection { modes: ("error_before" | "lost_after" | "hang")[]; tools?: string[]; invocation?: number; }
+/** setup/v2: several scenarios and an optional fault matrix selection; otherwise identical to setup/v1. */
+export interface SetupV2 extends Omit<Setup, "schemaVersion" | "scenario"> {
+  schemaVersion: "trial-runner/setup/v2";
+  scenarios: Scenario[];
+  faults?: FaultSelection;
+}
+/** Version-independent view returned by setupDeclaration. */
+export interface NormalizedSetup extends Omit<Setup, "schemaVersion" | "scenario"> {
+  schemaVersion: Setup["schemaVersion"] | SetupV2["schemaVersion"];
+  scenarios: Scenario[];
+  faults: Required<FaultSelection> | null;
+}
 export interface TemplateIdentity { id: "node-function/v1"; environment: "reference-inventory/v1"; sha256: string; }
 export interface Finding {
   kind: "module-type" | "command" | "dependency" | "connection";
