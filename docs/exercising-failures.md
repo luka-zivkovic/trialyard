@@ -31,6 +31,24 @@ Add this entry to `environment.faultPlan`:
 
 The environment commits the fixture write and loses its response. Trialyard records an unknown operation outcome and reads available final state. It does not retry the operation. Supported reference fault modes are `error_before`, `lost_after`, and `hang`.
 
+## Run every fault as a matrix
+
+Instead of editing `faultPlan` by hand, generate one plan per tool and fault mode from the unedited example plan:
+
+```sh
+npm run trial -- matrix .trial-runs/example/plan.json --out .trial-runs/example-matrix --tools reserve --modes error_before,lost_after
+npm run trial -- run-matrix .trial-runs/example-matrix/matrix.json --request example-faults --store .trial-runs/store
+npm run trial -- show --request example-faults.reserve.lost_after --store .trial-runs/store --format text
+```
+
+The matrix has a `baseline` cell with no fault and a `reserve.error_before` and a `reserve.lost_after` cell. The cells differ only in their fault plan, and `run-matrix` refuses cells whose bytes changed after generation. Each cell is an ordinary request named `<prefix>.<cell>`. A `trial-runner/setup/v2` declaration can select faults with `"faults": { "tools": ["reserve"], "modes": ["error_before", "lost_after"] }`; `connect` then writes the same matrix under `prepared/matrix/`.
+
+`show` prints the state change between the initial and final snapshots of each trial, for example the reservation a lost response still committed. The change is evidence. Whether it is acceptable is decided outside the runner, for example by [state assertions](../consumers/state-assertions/README.md).
+
+## Tool calls the runner refuses
+
+If an agent calls a tool that the plan does not declare, or sends arguments that fail the tool's pinned input schema, the runner refuses the call before dispatch. The agent receives a `not_dispatched` result whose error starts with `Rejected before dispatch:`, nothing reaches the environment, and the trial continues. The refused call stays in the evidence as a runner-observed operation, so how the agent recovers can be inspected like any other outcome.
+
 ## Exit codes
 
 | Exit | Meaning |

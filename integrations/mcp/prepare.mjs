@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Prepare a runnable Trialyard plan that routes a Node function agent's tool calls to a test-time
-// MCP stdio server. Usage: node integrations/mcp/prepare.mjs <project-directory> --out <new-directory>
+// MCP stdio server. Usage: node integrations/mcp/prepare.mjs <project-directory> --out <new-directory> [--declaration <file>]
 //
-// The project directory holds trial-runner.mcp.json (trialyard-mcp/setup/v1), the agent files,
+// The project directory holds trial-runner.mcp.json (or the --declaration file; trialyard-mcp/setup/v1), the agent files,
 // the server files and the fixture. Preparation EXECUTES the declared server once, to list its tools
 // and read its seeded state: that is operator-trusted local execution, not a sandbox. No agent code runs.
 // Requires a built checkout (npm run build): core templates and validators are reused from dist/.
@@ -35,11 +35,15 @@ const fail = (code, detail) => { throw new McpPreparationError(code, detail); };
 const setupValidator = new Ajv2020({ strict: true, strictTuples: false, allErrors: false }).compile(JSON.parse(await readFile(join(integration, 'setup.schema.json'), 'utf8')));
 const STATE_FILE_VARIABLE = 'TRIALYARD_MCP_STATE_FILE';
 
+export const DEFAULT_DECLARATION = 'trial-runner.mcp.json';
+
 /** Read, check and normalize a trialyard-mcp/setup/v1 declaration and every file it names. */
-export async function readDeclaration(root) {
-  const declarationBytes = await readPublic(root, 'trial-runner.mcp.json').catch(() => fail('MCP_SETUP_MISSING', 'trial-runner.mcp.json is missing or unsafe'));
+export async function readDeclaration(root, declaration = DEFAULT_DECLARATION) {
+  if (typeof declaration !== 'string' || !declaration.endsWith('.json')) fail('MCP_UNSAFE_PATH', 'the declaration must be a .json file inside the project');
+  try { publicPath(declaration); } catch { fail('MCP_UNSAFE_PATH', JSON.stringify(declaration)); }
+  const declarationBytes = await readPublic(root, declaration).catch(() => fail('MCP_SETUP_MISSING', `${declaration} is missing or unsafe`));
   let setup;
-  try { setup = parseJson(declarationBytes); } catch { fail('MCP_SETUP_INVALID', 'trial-runner.mcp.json is not strict JSON'); }
+  try { setup = parseJson(declarationBytes); } catch { fail('MCP_SETUP_INVALID', `${declaration} is not strict JSON`); }
   if (!setupValidator(setup)) fail('MCP_SETUP_INVALID', `${setupValidator.errors[0].instancePath || '/'} ${setupValidator.errors[0].message}`);
   const scenarios = setup.scenarios.map((scenario, i) => { try { return contract('scenario', scenario); } catch { return fail('MCP_SETUP_INVALID', `/scenarios/${i} is not a trial-runner/scenario/v1`); } });
   if (new Set(scenarios.map(s => s.id)).size !== scenarios.length) fail('MCP_SETUP_INVALID', 'scenario IDs must be unique');
@@ -65,11 +69,11 @@ export async function readDeclaration(root) {
 }
 
 /** Prepare into a NEW directory. Returns the preparation record; the directory is removed on any failure. */
-export async function prepareMcp(project, output) {
+export async function prepareMcp(project, output, { declaration = DEFAULT_DECLARATION } = {}) {
   const root = await repositoryRoot(project).catch(() => fail('MCP_UNSAFE_PROJECT'));
   const destination = resolve(output);
   if (await stat(destination).then(() => true, () => false)) fail('MCP_OUTPUT_EXISTS', 'output must be a new directory');
-  const { setup, scenarios, declarationBytes, read, fixture } = await readDeclaration(root);
+  const { setup, scenarios, declarationBytes, read, fixture } = await readDeclaration(root, declaration);
   const template = await templateFiles();
   const files = new Map();
   for (const name of ['package.json', 'src/sdk/peer.js', 'src/sdk/models.js', 'candidate/trial-adapter.js']) files.set(name, template.files.get(name));
@@ -139,7 +143,7 @@ export async function prepareMcp(project, output) {
     for (const name of ['tools.json', 'agent-settings.schema.json', 'environment-settings.schema.json', 'plan.json', 'profile.json', 'agent-artifact.json', 'environment-artifact.json', 'GETTING_STARTED.md', ...plan.scenarios.map(s => s.path)])
       await writeAtomic(join(destination, name), files.get(name));
     const resolved = await resolvePlan(join(destination, 'plan.json'));
-    const result = { schemaVersion: 'trialyard-mcp/preparation/v1', status: 'prepared', declarationSha256: hash(declarationBytes),
+    const result = { schemaVersion: 'trialyard-mcp/preparation/v1', status: 'prepared', declaration, declarationSha256: hash(declarationBytes),
       sources: [...read].map(([name, bytes]) => record(name, bytes)).sort((a, b) => a.path < b.path ? -1 : 1),
       server: { argv: setup.server.argv, stateResource: setup.server.stateResource, serverInfo: serverInfo ?? null, toolsListSha256: hash(jsonBytes(listed)), tools: normalized.tools.map(tool => tool.name), droppedAnnotations: normalized.dropped },
       plan: { path: 'plan.json', inputSha256: resolved.inputSha256 },
@@ -155,11 +159,12 @@ export async function prepareMcp(project, output) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const [project, flag, output] = process.argv.slice(2);
-  if (!project || flag !== '--out' || !output || process.argv.length !== 5) {
-    process.stderr.write('Usage: node integrations/mcp/prepare.mjs <project-directory> --out <new-directory>\n');
+  const [project, flag, output, declarationFlag, declaration] = process.argv.slice(2);
+  const withDeclaration = process.argv.length === 7 && declarationFlag === '--declaration' && Boolean(declaration);
+  if (!project || flag !== '--out' || !output || !(process.argv.length === 5 || withDeclaration)) {
+    process.stderr.write('Usage: node integrations/mcp/prepare.mjs <project-directory> --out <new-directory> [--declaration <file>]\n');
     process.exit(1);
   }
-  try { process.stdout.write(JSON.stringify(await prepareMcp(project, output), null, 2) + '\n'); }
+  try { process.stdout.write(JSON.stringify(await prepareMcp(project, output, withDeclaration ? { declaration } : {}), null, 2) + '\n'); }
   catch (error) { process.stderr.write(`${error instanceof McpPreparationError ? error.message : `MCP_PREPARATION_FAILED: ${error.message}`}\n`); process.exit(2); }
 }

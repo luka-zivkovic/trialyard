@@ -1,6 +1,6 @@
 # Model observations in the developer preview
 
-**CURRENT — M1:** the process protocol and TypeScript helper support adapter-owned model operations. The runner does not import a provider SDK or replace the agent's orchestration. Qualification uses synthetic local callbacks and actual worker processes; real provider/framework integrations belong to M3.
+**CURRENT — M1:** the process protocol and TypeScript helper support adapter-owned model operations. The runner does not import a provider SDK or replace the agent's orchestration. Qualification uses synthetic local callbacks and actual worker processes; real provider/framework integrations belong to M3. **CURRENT:** the [Claude example agent](../integrations/mcp/README.md#claude-example-agent) instruments a real provider boundary (`accounted`, raw HTTPS), but it is tested only against a scripted fake API. **TARGET:** a real-model run.
 
 ## Try it without an account
 

@@ -178,3 +178,13 @@ test('prepare refuses an existing output directory without touching it', async t
   await assert.rejects(prepareMcp(f.project, f.out), /MCP_OUTPUT_EXISTS/);
   assert.equal(await readFile(f.out, 'utf8'), 'keep');
 });
+
+test('an alternative declaration must be a .json file inside the project', async t => {
+  const f = await testProject(t);
+  await assert.rejects(prepareMcp(f.project, f.out, { declaration: '../trial-runner.mcp.json' }), /MCP_UNSAFE_PATH/);
+  await assert.rejects(prepareMcp(f.project, f.out, { declaration: 'agent.js' }), /MCP_UNSAFE_PATH/);
+  await assert.rejects(prepareMcp(f.project, f.out, { declaration: 'missing.mcp.json' }), /MCP_SETUP_MISSING: missing\.mcp\.json/);
+  await assert.rejects(stat(f.out), { code: 'ENOENT' }, 'A refused declaration creates no output');
+  const record = await prepareMcp(f.project, f.out);
+  assert.equal(record.declaration, 'trial-runner.mcp.json');
+});

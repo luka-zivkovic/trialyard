@@ -20,7 +20,7 @@ Known-defect controls challenge a specific detection claim. They do not establis
 
 ## Use the supported flow
 
-Build with the pinned Node 24.15.0/npm 11.12.1 toolchain. `trial` below means `node /absolute/trialyard/dist/src/cli/main.js`. Use a repository with the existing supported public declarations described in [assisted setup](assisted-setup.md).
+Build with Node 24.x and npm 11.12.1 (24.15.0, pinned in `.nvmrc`, is the qualified version). `trial` below means `node /absolute/trialyard/dist/src/cli/main.js`. Use a repository with the existing supported public declarations described in [assisted setup](assisted-setup.md).
 
 ```sh
 trial connect /absolute/agent --out /absolute/new-connection

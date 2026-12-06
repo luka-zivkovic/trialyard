@@ -56,8 +56,12 @@ export async function runPlan(filename: string, options: Options): Promise<RunRe
   }
 }
 
+/** D8: any Node 24.x release may run trials; 24.15.0 is the qualified version. Each bundle records the version that ran. */
+export const QUALIFIED_NODE = "24.15.0";
+export const nodeSupported = (version: string = process.versions.node, platform: string = process.platform): boolean => /^24\.\d+\.\d+$/.test(version) && platform !== "win32";
+
 async function runInternal(filename: string, options: Options, secrets: SecretContext, bindings: Plan["secretBindings"]): Promise<RunResult> {
-  if (process.versions.node !== "24.15.0" || process.platform === "win32") throw new Error("This preview requires Node 24.15.0 on macOS or Linux");
+  if (!nodeSupported()) throw new Error(`This preview requires Node 24.x on macOS or Linux (qualified: ${QUALIFIED_NODE})`);
   if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(options.requestId)) throw new Error("Invalid request ID");
   const resolved = await resolvePlan(filename);
   if (!isDeepStrictEqual(resolved.plan.secretBindings, bindings)) throw new PrivacyError("Secret bindings changed during preflight");

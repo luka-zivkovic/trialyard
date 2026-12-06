@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Run real agents through repeatable scenarios in controlled environments, with inspectable execution evidence.",
   "engines": {
-    "node": "24.15.0",
+    "node": "24.x",
     "npm": "11.12.1"
   },
   "bin": {
